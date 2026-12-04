@@ -88,13 +88,26 @@ class AlertsTest(unittest.TestCase):
         plan = self.plan({"34": SizeState(True, NOW - timedelta(minutes=29))})
         self.assertEqual(plan.still_in_stock, ["34"])
 
+    def test_stops_after_three_alerts(self):
+        plan = self.plan({"34": SizeState(True, NOW - timedelta(hours=1), alert_count=3)})
+        self.assertEqual(plan.alerted_sizes, [])
+
+    def test_third_alert_still_sent(self):
+        plan = self.plan({"34": SizeState(True, NOW - timedelta(minutes=30), alert_count=2)})
+        self.assertEqual(plan.still_in_stock, ["34"])
+
     def test_old_state_without_alert_time_reminds(self):
         self.assertEqual(self.plan({"34": SizeState(True)}).still_in_stock, ["34"])
 
     def test_next_state_records_alert_time_and_clears_sold_out(self):
         previous = {"33": SizeState(True, NOW - timedelta(hours=1)), "34": SizeState(False)}
         state = next_state(previous, self.current, AlertPlan(["34"], []), NOW)
-        self.assertEqual(state, {"33": SizeState(False), "34": SizeState(True, NOW)})
+        self.assertEqual(state, {"33": SizeState(False), "34": SizeState(True, NOW, alert_count=1)})
+
+    def test_next_state_counts_reminders(self):
+        previous = {"34": SizeState(True, NOW - timedelta(minutes=30), alert_count=1)}
+        state = next_state(previous, self.current, AlertPlan([], ["34"]), NOW)
+        self.assertEqual(state["34"], SizeState(True, NOW, alert_count=2))
 
     def test_next_state_keeps_alert_time_when_not_alerted(self):
         earlier = NOW - timedelta(minutes=15)
@@ -102,7 +115,7 @@ class AlertsTest(unittest.TestCase):
         self.assertEqual(state["34"].last_alert_at, earlier)
 
     def test_state_json_round_trip(self):
-        state = {"33": SizeState(False), "34": SizeState(True, NOW)}
+        state = {"33": SizeState(False), "34": SizeState(True, NOW, alert_count=2)}
         self.assertEqual(state_from_json(json.loads(json.dumps(state_to_json(state)))), state)
 
     def test_reads_legacy_bool_state(self):
@@ -185,8 +198,8 @@ class RunTest(unittest.TestCase):
         push.assert_called_once()
         self.assertIn("34", push.call_args.args[0])
         self.assertEqual(json.loads(self.state_file.read_text()), {
-            "33": {"in_stock": False, "last_alert_at": None},
-            "34": {"in_stock": True, "last_alert_at": "2026-12-04T12:00:00+00:00"}})
+            "33": {"in_stock": False, "last_alert_at": None, "alert_count": 0},
+            "34": {"in_stock": True, "last_alert_at": "2026-12-04T12:00:00+00:00", "alert_count": 1}})
 
     def test_run_15_minutes_later_does_not_push(self):
         self.run_with_page(SAMPLE_PAGE)
@@ -198,6 +211,14 @@ class RunTest(unittest.TestCase):
         push = self.run_with_page(SAMPLE_PAGE, now=NOW + timedelta(minutes=30))
         push.assert_called_once()
         self.assertIn("34 還有貨", push.call_args.args[0])
+
+    def test_three_alerts_then_silent_until_sold_out_and_restocked(self):
+        sold_out_page = make_page({"96": "33(品切れ中)", "97": "34(品切れ中)"})
+        pushes = [self.run_with_page(SAMPLE_PAGE, now=NOW + timedelta(minutes=30 * step)).called
+                  for step in range(5)]
+        self.assertEqual(pushes, [True, True, True, False, False])
+        self.run_with_page(sold_out_page, now=NOW + timedelta(hours=3)).assert_not_called()
+        self.run_with_page(SAMPLE_PAGE, now=NOW + timedelta(hours=4)).assert_called_once()
 
     def test_keeps_old_state_when_push_fails(self):
         self.state_file.write_text('{"33": false, "34": false}')
