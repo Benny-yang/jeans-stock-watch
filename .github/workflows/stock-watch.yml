@@ -1,0 +1,55 @@
+name: stock-watch
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # 每 30 分鐘（UTC；GitHub 排程尖峰時可能延遲）
+  workflow_dispatch:
+    inputs:
+      test_sizes:
+        description: "測試用：改查這些尺寸（例如 30），一定推播、不寫狀態檔"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stock-watch
+  cancel-in-progress: false
+
+env:
+  PRODUCT_URL: https://unique-jean.co.jp/products/detail/15720
+  PRODUCT_NAME: SAMURAI JEANS 蝦夷ジーンズ TYPE13
+  SIZES: "33,34"
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests
+        run: python3 -m unittest
+
+      - name: Check stock
+        env:
+          LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          TEST_SIZES: ${{ inputs.test_sizes }}
+        run: |
+          if [ -n "$TEST_SIZES" ]; then
+            SIZES="$TEST_SIZES" STATE_FILE="$RUNNER_TEMP/test_state.json" python3 -m watcher
+          else
+            python3 -m watcher
+          fi
+
+      - name: Save state
+        if: inputs.test_sizes == ''
+        run: |
+          git add state.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "state: $(cat state.json | tr -d '\n ')"
+          git push
