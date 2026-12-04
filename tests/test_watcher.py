@@ -7,7 +7,10 @@ from pathlib import Path
 from unittest import mock
 
 from watcher import __main__ as main
-from watcher.alerts import build_alert_text, find_restocked_sizes, to_state
+from datetime import datetime, timedelta, timezone
+
+from watcher.alerts import (AlertPlan, SizeState, build_alert_text, next_state, plan_alerts,
+                            state_from_json, state_to_json)
 from watcher.line_client import LinePushError, push_text
 from watcher.stock_page import SizeStock, StockPageError, parse_size_stocks, pick_sizes
 
@@ -57,24 +60,59 @@ class PickSizesTest(unittest.TestCase):
             pick_sizes(parse_size_stocks(SAMPLE_PAGE), ["33", "35"])
 
 
+NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+
+
 class AlertsTest(unittest.TestCase):
     current = {"33": SizeStock("33", False), "34": SizeStock("34", True)}
 
-    def test_alerts_when_sold_out_becomes_in_stock(self):
-        self.assertEqual(find_restocked_sizes({"33": False, "34": False}, self.current), ["34"])
+    def plan(self, previous):
+        return plan_alerts(previous, self.current, NOW)
 
-    def test_alerts_on_first_check_when_in_stock(self):
-        self.assertEqual(find_restocked_sizes({}, self.current), ["34"])
+    def test_restock_alerts_immediately(self):
+        plan = self.plan({"33": SizeState(False), "34": SizeState(False)})
+        self.assertEqual((plan.restocked, plan.still_in_stock), (["34"], []))
 
-    def test_no_repeat_alert_while_still_in_stock(self):
-        self.assertEqual(find_restocked_sizes({"33": False, "34": True}, self.current), [])
+    def test_first_check_in_stock_counts_as_restock(self):
+        self.assertEqual(self.plan({}).restocked, ["34"])
 
-    def test_state_round_trip(self):
-        self.assertEqual(to_state(self.current), {"33": False, "34": True})
+    def test_no_reminder_within_30_minutes(self):
+        plan = self.plan({"34": SizeState(True, NOW - timedelta(minutes=15))})
+        self.assertEqual(plan.alerted_sizes, [])
 
-    def test_alert_text_contains_sizes_and_url(self):
-        text = build_alert_text("蝦夷ジーンズ", ["33", "34"], "https://example.com/p")
-        self.assertIn("33、34", text)
+    def test_reminds_after_30_minutes(self):
+        plan = self.plan({"34": SizeState(True, NOW - timedelta(minutes=30))})
+        self.assertEqual((plan.restocked, plan.still_in_stock), ([], ["34"]))
+
+    def test_tolerates_schedule_drift(self):
+        plan = self.plan({"34": SizeState(True, NOW - timedelta(minutes=29))})
+        self.assertEqual(plan.still_in_stock, ["34"])
+
+    def test_old_state_without_alert_time_reminds(self):
+        self.assertEqual(self.plan({"34": SizeState(True)}).still_in_stock, ["34"])
+
+    def test_next_state_records_alert_time_and_clears_sold_out(self):
+        previous = {"33": SizeState(True, NOW - timedelta(hours=1)), "34": SizeState(False)}
+        state = next_state(previous, self.current, AlertPlan(["34"], []), NOW)
+        self.assertEqual(state, {"33": SizeState(False), "34": SizeState(True, NOW)})
+
+    def test_next_state_keeps_alert_time_when_not_alerted(self):
+        earlier = NOW - timedelta(minutes=15)
+        state = next_state({"34": SizeState(True, earlier)}, self.current, AlertPlan([], []), NOW)
+        self.assertEqual(state["34"].last_alert_at, earlier)
+
+    def test_state_json_round_trip(self):
+        state = {"33": SizeState(False), "34": SizeState(True, NOW)}
+        self.assertEqual(state_from_json(json.loads(json.dumps(state_to_json(state)))), state)
+
+    def test_reads_legacy_bool_state(self):
+        self.assertEqual(state_from_json({"33": False, "34": True}),
+                         {"33": SizeState(False), "34": SizeState(True)})
+
+    def test_alert_text_separates_restock_and_reminder(self):
+        text = build_alert_text("蝦夷", AlertPlan(["33"], ["34"]), "https://example.com/p")
+        self.assertIn("尺寸 33 補貨了", text)
+        self.assertIn("尺寸 34 還有貨", text)
         self.assertIn("https://example.com/p", text)
 
 
@@ -135,22 +173,31 @@ class RunTest(unittest.TestCase):
     def tearDown(self):
         self.directory.cleanup()
 
-    def run_with_page(self, page: str) -> mock.Mock:
+    def run_with_page(self, page: str, now: datetime = NOW) -> mock.Mock:
         with mock.patch.object(main, "fetch_page", return_value=page), \
                 mock.patch.object(main, "push_text") as push, \
                 mock.patch("builtins.print"):
-            main.run(self.config, self.env)
+            main.run(self.config, self.env, now=now)
         return push
 
     def test_pushes_and_saves_state_on_restock(self):
         push = self.run_with_page(SAMPLE_PAGE)
         push.assert_called_once()
         self.assertIn("34", push.call_args.args[0])
-        self.assertEqual(json.loads(self.state_file.read_text()), {"33": False, "34": True})
+        self.assertEqual(json.loads(self.state_file.read_text()), {
+            "33": {"in_stock": False, "last_alert_at": None},
+            "34": {"in_stock": True, "last_alert_at": "2026-12-04T12:00:00+00:00"}})
 
-    def test_second_run_does_not_push_again(self):
+    def test_run_15_minutes_later_does_not_push(self):
         self.run_with_page(SAMPLE_PAGE)
-        self.run_with_page(SAMPLE_PAGE).assert_not_called()
+        self.run_with_page(SAMPLE_PAGE, now=NOW + timedelta(minutes=15)).assert_not_called()
+
+    def test_still_in_stock_reminds_every_30_minutes(self):
+        self.run_with_page(SAMPLE_PAGE)
+        self.run_with_page(SAMPLE_PAGE, now=NOW + timedelta(minutes=15))
+        push = self.run_with_page(SAMPLE_PAGE, now=NOW + timedelta(minutes=30))
+        push.assert_called_once()
+        self.assertIn("34 還有貨", push.call_args.args[0])
 
     def test_keeps_old_state_when_push_fails(self):
         self.state_file.write_text('{"33": false, "34": false}')
@@ -158,7 +205,7 @@ class RunTest(unittest.TestCase):
                 mock.patch.object(main, "push_text", side_effect=LinePushError("x")), \
                 mock.patch("builtins.print"):
             with self.assertRaises(LinePushError):
-                main.run(self.config, self.env)
+                main.run(self.config, self.env, now=NOW)
         self.assertEqual(json.loads(self.state_file.read_text()), {"33": False, "34": False})
 
     def test_dry_run_neither_pushes_nor_writes_state(self):

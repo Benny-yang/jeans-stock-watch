@@ -16,9 +16,10 @@ import os
 import sys
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
-from .alerts import build_alert_text, find_restocked_sizes, to_state
+from .alerts import SizeState, build_alert_text, next_state, plan_alerts, state_from_json, state_to_json
 from .line_client import push_text
 from .stock_page import parse_size_stocks, pick_sizes
 
@@ -49,26 +50,28 @@ def fetch_page(url: str) -> str:
         return response.read().decode("utf-8")
 
 
-def load_state(path: Path) -> dict[str, bool]:
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+def load_state(path: Path) -> dict[str, SizeState]:
+    return state_from_json(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else {}
 
 
-def save_state(path: Path, state: dict[str, bool]) -> None:
-    path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+def save_state(path: Path, state: dict[str, SizeState]) -> None:
+    path.write_text(json.dumps(state_to_json(state), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def run(config: WatchConfig, env: dict[str, str]) -> None:
+def run(config: WatchConfig, env: dict[str, str], now: datetime | None = None) -> None:
+    now = now or datetime.now(timezone.utc)
     current = pick_sizes(parse_size_stocks(fetch_page(config.product_url)), config.sizes)
     summary = "、".join(f"{size}:{'有貨' if stock.is_in_stock else '售完'}" for size, stock in current.items())
     print(f"檢查結果 {summary}")
     if config.is_dry_run:
         return
-    restocked = find_restocked_sizes(load_state(config.state_file), current)
-    if restocked:
-        push_text(build_alert_text(config.product_name, restocked, config.product_url),
+    previous = load_state(config.state_file)
+    plan = plan_alerts(previous, current, now)
+    if plan.alerted_sizes:
+        push_text(build_alert_text(config.product_name, plan, config.product_url),
                   token=env.get("LINE_CHANNEL_TOKEN", ""), user_id=env.get("LINE_USER_ID", ""))
-        print(f"已推播：{'、'.join(restocked)}")
-    save_state(config.state_file, to_state(current))
+        print(f"已推播：{'、'.join(plan.alerted_sizes)}")
+    save_state(config.state_file, next_state(previous, current, plan, now))
 
 
 if __name__ == "__main__":
