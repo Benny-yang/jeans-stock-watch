@@ -1,10 +1,12 @@
 {
   "33": {
     "in_stock": false,
-    "last_alert_at": null
+    "last_alert_at": null,
+    "alert_count": 0
   },
   "34": {
     "in_stock": false,
-    "last_alert_at": null
+    "last_alert_at": null,
+    "alert_count": 0
   }
 }
