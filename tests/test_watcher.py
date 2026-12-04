@@ -8,7 +8,7 @@ from unittest import mock
 
 from watcher import __main__ as main
 from watcher.alerts import build_alert_text, find_restocked_sizes, to_state
-from watcher.line_client import LinePushError, broadcast_text
+from watcher.line_client import LinePushError, push_text
 from watcher.stock_page import SizeStock, StockPageError, parse_size_stocks, pick_sizes
 
 
@@ -93,36 +93,35 @@ def http_error(code: int) -> urllib.error.HTTPError:
 
 
 class PushTextTest(unittest.TestCase):
-    def test_broadcasts_text(self):
+    def test_sends_push_to_user(self):
         opener = mock.Mock(return_value=FakeResponse())
-        broadcast_text("hi", token="tok", opener=opener)
+        push_text("hi", token="tok", user_id="U123", opener=opener)
         request = opener.call_args.args[0]
-        self.assertTrue(request.full_url.endswith("/broadcast"))
-        self.assertEqual(json.loads(request.data), {"messages": [{"type": "text", "text": "hi"}]})
+        self.assertEqual(json.loads(request.data)["to"], "U123")
         self.assertEqual(request.get_header("Authorization"), "Bearer tok")
 
     def test_retries_on_server_error_then_succeeds(self):
         opener = mock.Mock(side_effect=[http_error(503), FakeResponse()])
         sleep = mock.Mock()
-        broadcast_text("hi", token="tok", opener=opener, sleep=sleep)
+        push_text("hi", token="tok", user_id="U123", opener=opener, sleep=sleep)
         self.assertEqual(opener.call_count, 2)
         sleep.assert_called_once_with(1)
 
     def test_does_not_retry_on_client_error(self):
         opener = mock.Mock(side_effect=http_error(401))
         with self.assertRaisesRegex(LinePushError, "401"):
-            broadcast_text("hi", token="tok", opener=opener, sleep=mock.Mock())
+            push_text("hi", token="tok", user_id="U123", opener=opener, sleep=mock.Mock())
         self.assertEqual(opener.call_count, 1)
 
     def test_error_message_hides_token(self):
         opener = mock.Mock(side_effect=http_error(400))
         with self.assertRaises(LinePushError) as caught:
-            broadcast_text("hi", token="secret-token", opener=opener, sleep=mock.Mock())
+            push_text("hi", token="secret-token", user_id="U123", opener=opener, sleep=mock.Mock())
         self.assertNotIn("secret-token", str(caught.exception))
 
     def test_requires_credentials(self):
         with self.assertRaises(LinePushError):
-            broadcast_text("hi", token="")
+            push_text("hi", token="", user_id="U123")
 
 
 class RunTest(unittest.TestCase):
@@ -131,14 +130,14 @@ class RunTest(unittest.TestCase):
         self.state_file = Path(self.directory.name) / "state.json"
         self.config = main.WatchConfig(product_url="https://example.com/p", product_name="蝦夷",
                                        sizes=["33", "34"], state_file=self.state_file, is_dry_run=False)
-        self.env = {"LINE_CHANNEL_TOKEN": "tok"}
+        self.env = {"LINE_CHANNEL_TOKEN": "tok", "LINE_USER_ID": "U123"}
 
     def tearDown(self):
         self.directory.cleanup()
 
     def run_with_page(self, page: str) -> mock.Mock:
         with mock.patch.object(main, "fetch_page", return_value=page), \
-                mock.patch.object(main, "broadcast_text") as push, \
+                mock.patch.object(main, "push_text") as push, \
                 mock.patch("builtins.print"):
             main.run(self.config, self.env)
         return push
@@ -156,7 +155,7 @@ class RunTest(unittest.TestCase):
     def test_keeps_old_state_when_push_fails(self):
         self.state_file.write_text('{"33": false, "34": false}')
         with mock.patch.object(main, "fetch_page", return_value=SAMPLE_PAGE), \
-                mock.patch.object(main, "broadcast_text", side_effect=LinePushError("x")), \
+                mock.patch.object(main, "push_text", side_effect=LinePushError("x")), \
                 mock.patch("builtins.print"):
             with self.assertRaises(LinePushError):
                 main.run(self.config, self.env)

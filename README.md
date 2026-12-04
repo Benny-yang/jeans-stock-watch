@@ -1,6 +1,6 @@
 # jeans-stock-watch
 
-每 30 分鐘檢查 UNIQUE JEAN STORE 商品頁指定尺寸有沒有貨，**從售完變成有貨**時用 SoleMate 官方帳號（@439howdf）廣播 LINE 提醒給所有好友。在 GitHub Actions 上執行，不需要開電腦。
+每 30 分鐘檢查 UNIQUE JEAN STORE 商品頁指定尺寸有沒有貨，**從售完變成有貨**時用 SoleMate 官方帳號（@439howdf）推播 LINE 提醒給指定的一個人（不廣播）。在 GitHub Actions 上執行，不需要開電腦。
 
 ## 運作方式
 
@@ -14,6 +14,7 @@
 | 位置 | 名稱 | 內容 |
 |---|---|---|
 | Secrets | `LINE_CHANNEL_TOKEN` | SoleMate 官方帳號（@439howdf）的 Messaging API Channel access token（long-lived） |
+| Secrets | `LINE_USER_ID` | 收提醒的 User ID（收件人要是 @439howdf 的好友；ID 可從官方帳號 Webhook 事件或 SoleMate 資料庫 system_settings 取得） |
 | workflow `env` | `PRODUCT_URL`／`PRODUCT_NAME`／`SIZES` | 商品網址、推播顯示名稱、追蹤尺寸（逗號分隔） |
 
 改追蹤尺寸或商品：編輯 `.github/workflows/stock-watch.yml` 的 `env`。
@@ -25,7 +26,7 @@ python3 -m unittest -v                     # 單元測試（不連網）
 PRODUCT_URL=https://unique-jean.co.jp/products/detail/15720 SIZES=33,34 DRY_RUN=1 python3 -m watcher   # 只看目前狀態
 ```
 
-實際推播測試：GitHub → Actions → stock-watch → Run workflow，`test_sizes` 填一個現在有貨的尺寸（例如 `30`），會真的廣播一則 LINE，且不寫入 `state.json`。
+實際推播測試：GitHub → Actions → stock-watch → Run workflow，`test_sizes` 填一個現在有貨的尺寸（例如 `30`），會真的推一則 LINE，且不寫入 `state.json`。
 
 ## 注意
 

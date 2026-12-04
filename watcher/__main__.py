@@ -6,6 +6,7 @@
   SIZES               要追蹤的尺寸，逗號分隔，例如 33,34
   STATE_FILE          上次檢查結果存放位置（預設 state.json）
   LINE_CHANNEL_TOKEN  LINE Messaging API 的 Channel access token
+  LINE_USER_ID        要收提醒的 User ID
   DRY_RUN=1           只檢查、印結果，不推播也不寫狀態檔
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .alerts import build_alert_text, find_restocked_sizes, to_state
-from .line_client import broadcast_text
+from .line_client import push_text
 from .stock_page import parse_size_stocks, pick_sizes
 
 USER_AGENT = "Mozilla/5.0 (compatible; jeans-stock-watch/1.0)"
@@ -64,8 +65,8 @@ def run(config: WatchConfig, env: dict[str, str]) -> None:
         return
     restocked = find_restocked_sizes(load_state(config.state_file), current)
     if restocked:
-        broadcast_text(build_alert_text(config.product_name, restocked, config.product_url),
-                       token=env.get("LINE_CHANNEL_TOKEN", ""))
+        push_text(build_alert_text(config.product_name, restocked, config.product_url),
+                  token=env.get("LINE_CHANNEL_TOKEN", ""), user_id=env.get("LINE_USER_ID", ""))
         print(f"已推播：{'、'.join(restocked)}")
     save_state(config.state_file, to_state(current))
 
