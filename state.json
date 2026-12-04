@@ -1,4 +1,10 @@
 {
-  "33": false,
-  "34": false
+  "33": {
+    "in_stock": false,
+    "last_alert_at": null
+  },
+  "34": {
+    "in_stock": false,
+    "last_alert_at": null
+  }
 }
