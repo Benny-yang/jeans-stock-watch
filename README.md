@@ -13,8 +13,8 @@
 
 | 位置 | 名稱 | 內容 |
 |---|---|---|
-| Secrets | `LINE_CHANNEL_TOKEN` | LINE Messaging API Channel access token（long-lived） |
-| Secrets | `LINE_USER_ID` | 收提醒的 User ID（LINE Developers → Channel → Basic settings → Your user ID） |
+| Secrets | `LINE_CHANNEL_TOKEN` | SoleMate 官方帳號（@439howdf）的 Messaging API Channel access token（long-lived） |
+| Secrets | `LINE_USER_ID` | 收提醒的 User ID（LINE Developers → SoleMate 的 Messaging API channel → Basic settings → Your user ID；要先加 @439howdf 好友） |
 | workflow `env` | `PRODUCT_URL`／`PRODUCT_NAME`／`SIZES` | 商品網址、推播顯示名稱、追蹤尺寸（逗號分隔） |
 
 改追蹤尺寸或商品：編輯 `.github/workflows/stock-watch.yml` 的 `env`。
