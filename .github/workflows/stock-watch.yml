@@ -35,7 +35,6 @@ jobs:
       - name: Check stock
         env:
           LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
-          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           TEST_SIZES: ${{ inputs.test_sizes }}
         run: |
           if [ -n "$TEST_SIZES" ]; then

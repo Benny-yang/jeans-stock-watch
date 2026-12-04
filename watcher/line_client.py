@@ -1,4 +1,4 @@
-"""LINE Messaging API push：只推給指定的 User ID（不廣播給官方帳號所有好友）。"""
+"""LINE Messaging API broadcast：推給官方帳號的所有好友。"""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
-PUSH_URL = "https://api.line.me/v2/bot/message/push"
+BROADCAST_URL = "https://api.line.me/v2/bot/message/broadcast"
 MAX_TEXT = 5000
 RETRIES = 3
 RETRY_STATUS = {429, 500, 502, 503, 504}
@@ -26,15 +26,15 @@ def _send_once(request: urllib.request.Request, opener: Callable) -> tuple[int, 
             return error.code, error.read().decode("utf-8", "replace")[:200]
 
 
-def push_text(text: str, *, token: str, user_id: str,
-              opener: Callable = urllib.request.urlopen, sleep: Callable = time.sleep) -> None:
-    """推一則文字給 user_id；429／5xx／連線錯誤重試（間隔 1、2、4 秒），其他錯誤直接拋出。"""
-    if not token or not user_id:
-        raise LinePushError("缺少 LINE_CHANNEL_TOKEN 或 LINE_USER_ID")
+def broadcast_text(text: str, *, token: str,
+                   opener: Callable = urllib.request.urlopen, sleep: Callable = time.sleep) -> None:
+    """廣播一則文字給所有好友；429／5xx／連線錯誤重試（間隔 1、2、4 秒），其他錯誤直接拋出。"""
+    if not token:
+        raise LinePushError("缺少 LINE_CHANNEL_TOKEN")
     if len(text) > MAX_TEXT:
         raise LinePushError(f"文字超過 {MAX_TEXT} 字（{len(text)}）")
-    body = json.dumps({"to": user_id, "messages": [{"type": "text", "text": text}]}).encode("utf-8")
-    request = urllib.request.Request(PUSH_URL, data=body, method="POST", headers={
+    body = json.dumps({"messages": [{"type": "text", "text": text}]}).encode("utf-8")
+    request = urllib.request.Request(BROADCAST_URL, data=body, method="POST", headers={
         "Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     last_error = ""
     for attempt in range(RETRIES + 1):
@@ -49,4 +49,4 @@ def push_text(text: str, *, token: str, user_id: str,
             break
         if attempt < RETRIES:
             sleep(2 ** attempt)
-    raise LinePushError(f"LINE 推播失敗（{last_error}）")
+    raise LinePushError(f"LINE 廣播失敗（{last_error}）")
