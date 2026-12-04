@@ -1,6 +1,6 @@
 # jeans-stock-watch
 
-每 30 分鐘檢查 UNIQUE JEAN STORE 商品頁指定尺寸有沒有貨，**從售完變成有貨**時用 SoleMate 官方帳號（@439howdf）推播 LINE 提醒給指定的一個人（不廣播）。在 GitHub Actions 上執行，不需要開電腦。
+每 15 分鐘檢查 UNIQUE JEAN STORE 商品頁指定尺寸有沒有貨，**從售完變成有貨**時用 SoleMate 官方帳號（@439howdf）推播 LINE 提醒給指定的一個人（不廣播）。在 GitHub Actions 上執行，不需要開電腦。
 
 ## 運作方式
 
